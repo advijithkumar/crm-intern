@@ -1,11 +1,14 @@
-import { useState } from 'react';
-import { Plus, Search, Edit, Trash2, CheckCircle, Filter } from 'lucide-react';
-import { mockTasks, mockUsers } from '../data/mockData';
-import { Task } from '../types';
+import { useState, useEffect } from 'react';
+import { Plus, Search, Edit, Trash2, CheckCircle, Filter, RefreshCw } from 'lucide-react';
+import { Task, User } from '../types';
 import Modal from '../components/Modal';
+import { api } from '../services/api';
 
 const Tasks = () => {
-  const [tasks, setTasks] = useState<Task[]>(mockTasks);
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [users, setUsers] = useState<User[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('All');
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -19,6 +22,28 @@ const Tasks = () => {
     assignedTo: '',
     status: 'Pending' as Task['status']
   });
+
+  const fetchData = async () => {
+    try {
+      setLoading(true);
+      const [tasksData, usersData] = await Promise.all([
+        api.getTasks(),
+        api.getUsers()
+      ]);
+      setTasks(tasksData);
+      setUsers(usersData);
+      setError(null);
+    } catch (err: any) {
+      console.error('Error fetching tasks dictionary:', err);
+      setError('Failed to fetch tasks');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchData();
+  }, []);
 
   const types: Task['type'][] = ['Task', 'Call', 'Meeting', 'Follow-up'];
   const priorities: Task['priority'][] = ['Low', 'Medium', 'High'];
@@ -58,34 +83,48 @@ const Tasks = () => {
     setIsModalOpen(true);
   };
 
-  const handleDelete = (id: string) => {
+  const handleDelete = async (id: string) => {
     if (confirm('Are you sure you want to delete this task?')) {
-      setTasks(tasks.filter(t => t.id !== id));
+      try {
+        await api.deleteTask(id);
+        setTasks(tasks.filter(t => t.id !== id));
+      } catch (err) {
+        console.error('Error deleting task:', err);
+        alert('Failed to delete task');
+      }
     }
   };
 
-  const handleComplete = (id: string) => {
-    setTasks(tasks.map(t => t.id === id ? { ...t, status: 'Completed' as Task['status'] } : t));
+  const handleComplete = async (id: string) => {
+    try {
+      await api.updateTask(id, { status: 'Completed' });
+      setTasks(tasks.map(t => t.id === id ? { ...t, status: 'Completed' as Task['status'] } : t));
+    } catch (err) {
+      console.error('Error completing task:', err);
+      alert('Failed to complete task');
+    }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (editingTask) {
-      setTasks(tasks.map(t =>
-        t.id === editingTask.id
-          ? { ...t, ...formData, dueDate: new Date(formData.dueDate).toISOString() }
-          : t
-      ));
-    } else {
-      const newTask: Task = {
-        id: Date.now().toString(),
+    try {
+      const taskData = {
         ...formData,
         dueDate: new Date(formData.dueDate).toISOString(),
-        createdAt: new Date().toISOString()
       };
-      setTasks([...tasks, newTask]);
+
+      if (editingTask) {
+        const updatedTask = await api.updateTask(editingTask.id, taskData);
+        setTasks(tasks.map(t => t.id === editingTask.id ? updatedTask : t));
+      } else {
+        const newTask = await api.createTask(taskData);
+        setTasks([newTask, ...tasks]);
+      }
+      setIsModalOpen(false);
+    } catch (err) {
+      console.error('Error saving task:', err);
+      alert('Failed to save task');
     }
-    setIsModalOpen(false);
   };
 
   const getPriorityColor = (priority: Task['priority']) => {
@@ -106,6 +145,14 @@ const Tasks = () => {
     }
   };
 
+  if (loading && tasks.length === 0) {
+    return (
+      <div className="flex justify-center items-center h-64">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600"></div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
@@ -113,11 +160,22 @@ const Tasks = () => {
           <h1 className="text-3xl font-bold text-gray-900">Tasks</h1>
           <p className="text-gray-600 mt-1">Manage your activities and to-dos</p>
         </div>
-        <button onClick={handleAdd} className="btn-primary flex items-center">
-          <Plus className="w-5 h-5 mr-2" />
-          Add Task
-        </button>
+        <div className="flex gap-2">
+          <button onClick={fetchData} className="p-2 text-gray-600 hover:bg-gray-100 rounded-full" title="Refresh">
+            <RefreshCw className="w-5 h-5" />
+          </button>
+          <button onClick={handleAdd} className="btn-primary flex items-center">
+            <Plus className="w-5 h-5 mr-2" />
+            Add Task
+          </button>
+        </div>
       </div>
+
+      {error && (
+        <div className="bg-red-50 text-red-700 p-4 rounded-lg flex items-center">
+          <span>{error}</span>
+        </div>
+      )}
 
       {/* Filters */}
       <div className="card">
@@ -151,7 +209,7 @@ const Tasks = () => {
       {/* Tasks List */}
       <div className="space-y-4">
         {filteredTasks.map((task) => {
-          const assignedUser = mockUsers.find(u => u.id === task.assignedTo);
+          const assignedUser = users.find(u => u.id === task.assignedTo);
           const isOverdue = new Date(task.dueDate) < new Date() && task.status !== 'Completed';
           return (
             <div key={task.id} className="card hover:shadow-lg transition-shadow">
@@ -209,7 +267,7 @@ const Tasks = () => {
         })}
       </div>
 
-      {filteredTasks.length === 0 && (
+      {filteredTasks.length === 0 && !loading && (
         <div className="card text-center py-12 text-gray-500">
           No tasks found. Create your first task to get started.
         </div>
@@ -287,7 +345,7 @@ const Tasks = () => {
                 className="input-field"
               >
                 <option value="">Select user</option>
-                {mockUsers.map(user => (
+                {users.map(user => (
                   <option key={user.id} value={user.id}>{user.name}</option>
                 ))}
               </select>

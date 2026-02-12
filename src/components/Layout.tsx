@@ -69,9 +69,8 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
 
       {/* Sidebar */}
       <aside
-        className={`fixed top-0 left-0 z-50 h-full w-64 bg-white shadow-lg transform transition-transform duration-300 ease-in-out lg:translate-x-0 ${
-          sidebarOpen ? 'translate-x-0' : '-translate-x-full'
-        }`}
+        className={`fixed top-0 left-0 z-50 h-full w-64 bg-white shadow-lg transform transition-transform duration-300 ease-in-out lg:translate-x-0 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'
+          }`}
       >
         <div className="flex flex-col h-full">
           {/* Logo */}
@@ -92,7 +91,7 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
           <div className="p-4 border-b bg-gray-50">
             <div className="flex items-center">
               <div className="w-10 h-10 rounded-full bg-primary-600 flex items-center justify-center text-white font-semibold">
-                {user?.name.charAt(0)}
+                {user?.name?.charAt(0) || 'U'}
               </div>
               <div className="ml-3 flex-1">
                 <p className="text-sm font-medium text-gray-900">{user?.name}</p>
@@ -112,11 +111,10 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
                     <Link
                       to={item.path}
                       onClick={() => setSidebarOpen(false)}
-                      className={`flex items-center px-4 py-3 rounded-lg transition-colors ${
-                        isActive
+                      className={`flex items-center px-4 py-3 rounded-lg transition-colors ${isActive
                           ? 'bg-primary-600 text-white'
                           : 'text-gray-700 hover:bg-gray-100'
-                      }`}
+                        }`}
                     >
                       <Icon className="w-5 h-5 mr-3" />
                       <span className="font-medium">{item.label}</span>

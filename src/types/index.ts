@@ -1,4 +1,4 @@
-export type UserRole = 
+export type UserRole =
   | 'System Admin'
   | 'Sales Manager'
   | 'Sales Executive'
@@ -8,6 +8,7 @@ export type UserRole =
 
 export interface User {
   id: string;
+  authId?: string | null;
   name: string;
   email: string;
   role: UserRole;

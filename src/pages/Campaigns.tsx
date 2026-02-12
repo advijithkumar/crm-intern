@@ -1,12 +1,14 @@
-import { useState } from 'react';
-import { Plus, Search, Edit, Trash2, Megaphone, TrendingUp, DollarSign } from 'lucide-react';
-import { mockCampaigns } from '../data/mockData';
+import { useState, useEffect } from 'react';
+import { Plus, Search,  Trash2, Megaphone, TrendingUp, DollarSign, RefreshCw } from 'lucide-react';
 import { Campaign } from '../types';
 import Modal from '../components/Modal';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
+import { api } from '../services/api';
 
 const Campaigns = () => {
-  const [campaigns, setCampaigns] = useState<Campaign[]>(mockCampaigns);
+  const [campaigns, setCampaigns] = useState<Campaign[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingCampaign, setEditingCampaign] = useState<Campaign | null>(null);
@@ -20,6 +22,24 @@ const Campaigns = () => {
     leadsGenerated: '',
     conversionRate: ''
   });
+
+  const fetchData = async () => {
+    try {
+      setLoading(true);
+      const data = await api.getCampaigns();
+      setCampaigns(data);
+      setError(null);
+    } catch (err: any) {
+      console.error('Error fetching campaigns:', err);
+      setError('Failed to fetch campaigns');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchData();
+  }, []);
 
   const statuses: Campaign['status'][] = ['Planning', 'Active', 'Completed', 'Cancelled'];
   const types = ['Email Campaign', 'Social Media', 'Webinar', 'Trade Show', 'Content Marketing', 'Other'];
@@ -49,8 +69,8 @@ const Campaigns = () => {
       name: campaign.name,
       type: campaign.type,
       status: campaign.status,
-      startDate: campaign.startDate,
-      endDate: campaign.endDate || '',
+      startDate: new Date(campaign.startDate).toISOString().split('T')[0],
+      endDate: campaign.endDate ? new Date(campaign.endDate).toISOString().split('T')[0] : '',
       budget: campaign.budget?.toString() || '',
       leadsGenerated: campaign.leadsGenerated.toString(),
       conversionRate: campaign.conversionRate.toString()
@@ -58,37 +78,42 @@ const Campaigns = () => {
     setIsModalOpen(true);
   };
 
-  const handleDelete = (id: string) => {
+  const handleDelete = async (id: string) => {
     if (confirm('Are you sure you want to delete this campaign?')) {
-      setCampaigns(campaigns.filter(c => c.id !== id));
+      try {
+        await api.deleteCampaign(id);
+        setCampaigns(campaigns.filter(c => c.id !== id));
+      } catch (err) {
+        console.error('Error deleting campaign:', err);
+        alert('Failed to delete campaign');
+      }
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (editingCampaign) {
-      setCampaigns(campaigns.map(c =>
-        c.id === editingCampaign.id
-          ? {
-              ...c,
-              ...formData,
-              budget: formData.budget ? parseFloat(formData.budget) : undefined,
-              leadsGenerated: parseInt(formData.leadsGenerated),
-              conversionRate: parseFloat(formData.conversionRate)
-            }
-          : c
-      ));
-    } else {
-      const newCampaign: Campaign = {
-        id: Date.now().toString(),
+    try {
+      const campaignData = {
         ...formData,
+        startDate: new Date(formData.startDate).toISOString(),
+        endDate: formData.endDate ? new Date(formData.endDate).toISOString() : undefined,
         budget: formData.budget ? parseFloat(formData.budget) : undefined,
-        leadsGenerated: parseInt(formData.leadsGenerated),
-        conversionRate: parseFloat(formData.conversionRate)
+        leadsGenerated: parseInt(formData.leadsGenerated || '0'),
+        conversionRate: parseFloat(formData.conversionRate || '0')
       };
-      setCampaigns([...campaigns, newCampaign]);
+
+      if (editingCampaign) {
+        const updatedCampaign = await api.updateCampaign(editingCampaign.id, campaignData);
+        setCampaigns(campaigns.map(c => c.id === editingCampaign.id ? updatedCampaign : c));
+      } else {
+        const newCampaign = await api.createCampaign(campaignData);
+        setCampaigns([...campaigns, newCampaign]);
+      }
+      setIsModalOpen(false);
+    } catch (err) {
+      console.error('Error saving campaign:', err);
+      alert('Failed to save campaign');
     }
-    setIsModalOpen(false);
   };
 
   const getStatusColor = (status: Campaign['status']) => {
@@ -107,6 +132,14 @@ const Campaigns = () => {
     conversion: c.conversionRate
   }));
 
+  if (loading && campaigns.length === 0) {
+    return (
+      <div className="flex justify-center items-center h-64">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600"></div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
@@ -114,11 +147,22 @@ const Campaigns = () => {
           <h1 className="text-3xl font-bold text-gray-900">Campaigns</h1>
           <p className="text-gray-600 mt-1">Manage marketing campaigns and track performance</p>
         </div>
-        <button onClick={handleAdd} className="btn-primary flex items-center">
-          <Plus className="w-5 h-5 mr-2" />
-          Add Campaign
-        </button>
+        <div className="flex gap-2">
+          <button onClick={fetchData} className="p-2 text-gray-600 hover:bg-gray-100 rounded-full" title="Refresh">
+            <RefreshCw className="w-5 h-5" />
+          </button>
+          <button onClick={handleAdd} className="btn-primary flex items-center">
+            <Plus className="w-5 h-5 mr-2" />
+            Add Campaign
+          </button>
+        </div>
       </div>
+
+      {error && (
+        <div className="bg-red-50 text-red-700 p-4 rounded-lg flex items-center">
+          <span>{error}</span>
+        </div>
+      )}
 
       {/* Stats */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -242,7 +286,7 @@ const Campaigns = () => {
         ))}
       </div>
 
-      {filteredCampaigns.length === 0 && (
+      {filteredCampaigns.length === 0 && !loading && (
         <div className="card text-center py-12 text-gray-500">
           No campaigns found. Create your first campaign to get started.
         </div>
@@ -275,7 +319,6 @@ const Campaigns = () => {
                 onChange={(e) => setFormData({ ...formData, type: e.target.value })}
                 className="input-field"
               >
-                <option value="">Select type</option>
                 {types.map(type => (
                   <option key={type} value={type}>{type}</option>
                 ))}

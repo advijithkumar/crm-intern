@@ -1,15 +1,18 @@
-import { useState } from 'react';
-import { Plus, Search, Edit, Trash2, UserPlus, Filter } from 'lucide-react';
-import { mockLeads, mockUsers } from '../data/mockData';
-import { Lead } from '../types';
+import { useState, useEffect } from 'react';
+import { Plus, Search, Edit, Trash2, Filter, RefreshCw } from 'lucide-react';
+import { Lead, User } from '../types';
 import Modal from '../components/Modal';
+import { api } from '../services/api';
 
 const Leads = () => {
-  const [leads, setLeads] = useState<Lead[]>(mockLeads);
+  const [leads, setLeads] = useState<Lead[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('All');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingLead, setEditingLead] = useState<Lead | null>(null);
+  const [users, setUsers] = useState<User[]>([]); // Initialize with empty array to avoid invalid UUIDs from mock data
   const [formData, setFormData] = useState({
     name: '',
     email: '',
@@ -22,11 +25,41 @@ const Leads = () => {
     notes: ''
   });
 
+  const fetchLeads = async () => {
+    try {
+      setLoading(true);
+      const data = await api.getLeads();
+      setLeads(data);
+      setError(null);
+    } catch (err: any) {
+      console.error('Error fetching leads:', err);
+      setError('Failed to fetch leads');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const fetchUsers = async () => {
+    try {
+      const data = await api.getUsers();
+      if (data && data.length > 0) {
+        setUsers(data);
+      }
+    } catch (err) {
+      console.error('Error fetching users:', err);
+    }
+  };
+
+  useEffect(() => {
+    fetchLeads();
+    fetchUsers();
+  }, []);
+
   const statusOptions: Lead['status'][] = ['New', 'Contacted', 'Qualified', 'Lost'];
   const sources = ['Website', 'Referral', 'LinkedIn', 'Email Campaign', 'Trade Show', 'Other'];
 
   const filteredLeads = leads.filter(lead => {
-    const matchesSearch = 
+    const matchesSearch =
       lead.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
       lead.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
       lead.company?.toLowerCase().includes(searchTerm.toLowerCase());
@@ -66,31 +99,38 @@ const Leads = () => {
     setIsModalOpen(true);
   };
 
-  const handleDelete = (id: string) => {
+  const handleDelete = async (id: string) => {
     if (confirm('Are you sure you want to delete this lead?')) {
-      setLeads(leads.filter(l => l.id !== id));
+      try {
+        await api.deleteLead(id);
+        setLeads(leads.filter(l => l.id !== id));
+      } catch (err) {
+        console.error('Error deleting lead:', err);
+        alert('Failed to delete lead');
+      }
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (editingLead) {
-      setLeads(leads.map(l => 
-        l.id === editingLead.id 
-          ? { ...l, ...formData, value: formData.value ? parseFloat(formData.value) : undefined, updatedAt: new Date().toISOString() }
-          : l
-      ));
-    } else {
-      const newLead: Lead = {
-        id: Date.now().toString(),
+    try {
+      const leadData = {
         ...formData,
         value: formData.value ? parseFloat(formData.value) : undefined,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString()
       };
-      setLeads([...leads, newLead]);
+
+      if (editingLead) {
+        const updatedLead = await api.updateLead(editingLead.id, leadData);
+        setLeads(leads.map(l => l.id === editingLead.id ? updatedLead : l));
+      } else {
+        const newLead = await api.createLead(leadData);
+        setLeads([newLead, ...leads]);
+      }
+      setIsModalOpen(false);
+    } catch (err) {
+      console.error('Error saving lead:', err);
+      alert('Failed to save lead');
     }
-    setIsModalOpen(false);
   };
 
   const getStatusColor = (status: Lead['status']) => {
@@ -103,6 +143,14 @@ const Leads = () => {
     }
   };
 
+  if (loading && leads.length === 0) {
+    return (
+      <div className="flex justify-center items-center h-64">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600"></div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
@@ -110,11 +158,22 @@ const Leads = () => {
           <h1 className="text-3xl font-bold text-gray-900">Leads</h1>
           <p className="text-gray-600 mt-1">Manage and track your sales leads</p>
         </div>
-        <button onClick={handleAdd} className="btn-primary flex items-center">
-          <Plus className="w-5 h-5 mr-2" />
-          Add Lead
-        </button>
+        <div className="flex gap-2">
+          <button onClick={fetchLeads} className="p-2 text-gray-600 hover:bg-gray-100 rounded-full" title="Refresh">
+            <RefreshCw className="w-5 h-5" />
+          </button>
+          <button onClick={handleAdd} className="btn-primary flex items-center">
+            <Plus className="w-5 h-5 mr-2" />
+            Add Lead
+          </button>
+        </div>
       </div>
+
+      {error && (
+        <div className="bg-red-50 text-red-700 p-4 rounded-lg flex items-center">
+          <span>{error}</span>
+        </div>
+      )}
 
       {/* Filters */}
       <div className="card">
@@ -162,7 +221,7 @@ const Leads = () => {
           </thead>
           <tbody>
             {filteredLeads.map((lead) => {
-              const assignedUser = mockUsers.find(u => u.id === lead.assignedTo);
+              const assignedUser = users.find(u => u.id === lead.assignedTo);
               return (
                 <tr key={lead.id} className="border-b hover:bg-gray-50">
                   <td className="py-3 px-4">
@@ -202,7 +261,7 @@ const Leads = () => {
             })}
           </tbody>
         </table>
-        {filteredLeads.length === 0 && (
+        {filteredLeads.length === 0 && !loading && (
           <div className="text-center py-12 text-gray-500">
             No leads found. Create your first lead to get started.
           </div>
@@ -290,7 +349,7 @@ const Leads = () => {
                 className="input-field"
               >
                 <option value="">Select user</option>
-                {mockUsers.map(user => (
+                {users.map(user => (
                   <option key={user.id} value={user.id}>{user.name}</option>
                 ))}
               </select>

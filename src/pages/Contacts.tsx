@@ -1,11 +1,14 @@
-import { useState } from 'react';
-import { Plus, Search, Edit, Trash2, Mail, Phone } from 'lucide-react';
-import { mockContacts, mockAccounts } from '../data/mockData';
-import { Contact } from '../types';
+import { useState, useEffect } from 'react';
+import { Plus, Search, Edit, Trash2, Mail, Phone, RefreshCw } from 'lucide-react';
+import { Contact, Account } from '../types';
 import Modal from '../components/Modal';
+import { api } from '../services/api';
 
 const Contacts = () => {
-  const [contacts, setContacts] = useState<Contact[]>(mockContacts);
+  const [contacts, setContacts] = useState<Contact[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [accounts, setAccounts] = useState<Account[]>([]); // Initialize with empty array
   const [searchTerm, setSearchTerm] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingContact, setEditingContact] = useState<Contact | null>(null);
@@ -17,6 +20,36 @@ const Contacts = () => {
     accountId: '',
     position: ''
   });
+
+  const fetchContacts = async () => {
+    try {
+      setLoading(true);
+      const data = await api.getContacts();
+      setContacts(data);
+      setError(null);
+    } catch (err: any) {
+      console.error('Error fetching contacts:', err);
+      setError('Failed to fetch contacts');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const fetchAccounts = async () => {
+    try {
+      const data = await api.getAccounts();
+      if (data && data.length > 0) {
+        setAccounts(data);
+      }
+    } catch (err) {
+      console.error('Error fetching accounts:', err);
+    }
+  };
+
+  useEffect(() => {
+    fetchContacts();
+    fetchAccounts();
+  }, []);
 
   const filteredContacts = contacts.filter(contact =>
     `${contact.firstName} ${contact.lastName}`.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -49,31 +82,47 @@ const Contacts = () => {
     setIsModalOpen(true);
   };
 
-  const handleDelete = (id: string) => {
+  const handleDelete = async (id: string) => {
     if (confirm('Are you sure you want to delete this contact?')) {
-      setContacts(contacts.filter(c => c.id !== id));
+      try {
+        await api.deleteContact(id);
+        setContacts(contacts.filter(c => c.id !== id));
+      } catch (err) {
+        console.error('Error deleting contact:', err);
+        alert('Failed to delete contact');
+      }
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (editingContact) {
-      setContacts(contacts.map(c =>
-        c.id === editingContact.id
-          ? { ...c, ...formData, updatedAt: new Date().toISOString() }
-          : c
-      ));
-    } else {
-      const newContact: Contact = {
-        id: Date.now().toString(),
+    try {
+      const contactData = {
         ...formData,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString()
+        accountId: formData.accountId || undefined // Handle empty string
       };
-      setContacts([...contacts, newContact]);
+
+      if (editingContact) {
+        const updatedContact = await api.updateContact(editingContact.id, contactData);
+        setContacts(contacts.map(c => c.id === editingContact.id ? updatedContact : c));
+      } else {
+        const newContact = await api.createContact(contactData);
+        setContacts([newContact, ...contacts]);
+      }
+      setIsModalOpen(false);
+    } catch (err) {
+      console.error('Error saving contact:', err);
+      alert('Failed to save contact');
     }
-    setIsModalOpen(false);
   };
+
+  if (loading && contacts.length === 0) {
+    return (
+      <div className="flex justify-center items-center h-64">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600"></div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -82,11 +131,22 @@ const Contacts = () => {
           <h1 className="text-3xl font-bold text-gray-900">Contacts</h1>
           <p className="text-gray-600 mt-1">Manage your contact database</p>
         </div>
-        <button onClick={handleAdd} className="btn-primary flex items-center">
-          <Plus className="w-5 h-5 mr-2" />
-          Add Contact
-        </button>
+        <div className="flex gap-2">
+          <button onClick={fetchContacts} className="p-2 text-gray-600 hover:bg-gray-100 rounded-full" title="Refresh">
+            <RefreshCw className="w-5 h-5" />
+          </button>
+          <button onClick={handleAdd} className="btn-primary flex items-center">
+            <Plus className="w-5 h-5 mr-2" />
+            Add Contact
+          </button>
+        </div>
       </div>
+
+      {error && (
+        <div className="bg-red-50 text-red-700 p-4 rounded-lg flex items-center">
+          <span>{error}</span>
+        </div>
+      )}
 
       {/* Search */}
       <div className="card">
@@ -105,7 +165,7 @@ const Contacts = () => {
       {/* Contacts Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {filteredContacts.map((contact) => {
-          const account = mockAccounts.find(a => a.id === contact.accountId);
+          const account = accounts.find(a => a.id === contact.accountId);
           return (
             <div key={contact.id} className="card hover:shadow-lg transition-shadow">
               <div className="flex items-start justify-between mb-4">
@@ -159,7 +219,7 @@ const Contacts = () => {
         })}
       </div>
 
-      {filteredContacts.length === 0 && (
+      {filteredContacts.length === 0 && !loading && (
         <div className="card text-center py-12 text-gray-500">
           No contacts found. Create your first contact to get started.
         </div>
@@ -230,7 +290,7 @@ const Contacts = () => {
                 className="input-field"
               >
                 <option value="">Select account</option>
-                {mockAccounts.map(account => (
+                {accounts.map(account => (
                   <option key={account.id} value={account.id}>{account.name}</option>
                 ))}
               </select>

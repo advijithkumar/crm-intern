@@ -1,40 +1,50 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Plus, Save, Settings, Trash2 } from 'lucide-react';
-import { OrganizationSettings } from '../types';
-
-const DEFAULT_SETTINGS: OrganizationSettings = {
-  companyName: 'CRM Pro Inc.',
-  currency: 'USD',
-  timezone: 'UTC',
-  workingHours: { start: '09:00', end: '18:00' },
-  holidays: ['2026-01-26'],
-};
-
-const STORAGE_KEY = 'crm_org_settings';
+import { api } from '../services/api';
 
 const Organization = () => {
-  const [settings, setSettings] = useState<OrganizationSettings>(DEFAULT_SETTINGS);
+  const [settings, setSettings] = useState({
+    companyName: '',
+    currency: 'USD',
+    timezone: 'UTC',
+    workingHours: { start: '09:00', end: '18:00' },
+    holidays: [] as string[]
+  });
   const [newHoliday, setNewHoliday] = useState('');
   const [savedMsg, setSavedMsg] = useState('');
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
+    const fetchSettings = async () => {
       try {
-        setSettings(JSON.parse(raw));
-      } catch {
-        // ignore
+        const data = await api.getOrganizationSettings();
+        if (data) {
+          setSettings(data);
+        }
+      } catch (err) {
+        console.error('Failed to load settings', err);
+      } finally {
+        setLoading(false);
       }
-    }
+    };
+    fetchSettings();
   }, []);
 
   const currencies = useMemo(() => ['USD', 'EUR', 'GBP', 'INR', 'AED', 'JPY'], []);
   const timezones = useMemo(() => ['UTC', 'Asia/Kolkata', 'America/New_York', 'Europe/London', 'Asia/Dubai'], []);
 
-  const save = () => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
-    setSavedMsg('Saved.');
-    window.setTimeout(() => setSavedMsg(''), 1500);
+  const save = async () => {
+    try {
+      setLoading(true);
+      await api.updateOrganizationSettings(settings);
+      setSavedMsg('Saved successfully.');
+      window.setTimeout(() => setSavedMsg(''), 1500);
+    } catch (err) {
+      console.error('Failed to save settings', err);
+      setSavedMsg('Failed to save.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const addHoliday = () => {
@@ -48,6 +58,10 @@ const Organization = () => {
     setSettings((s) => ({ ...s, holidays: s.holidays.filter((h) => h !== date) }));
   };
 
+  if (loading && !settings.companyName) {
+    return <div>Loading...</div>; // Simple loading state
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
@@ -55,9 +69,9 @@ const Organization = () => {
           <h1 className="text-3xl font-bold text-gray-900">Organization & System Setup</h1>
           <p className="text-gray-600 mt-1">Company info, currency, timezone, working hours, and holidays.</p>
         </div>
-        <button onClick={save} className="btn-primary flex items-center">
+        <button onClick={save} disabled={loading} className="btn-primary flex items-center">
           <Save className="w-5 h-5 mr-2" />
-          Save Settings
+          {loading ? 'Saving...' : 'Save Settings'}
         </button>
       </div>
 
@@ -133,7 +147,7 @@ const Organization = () => {
             </div>
           </div>
 
-          {savedMsg && <p className="text-sm text-green-600 mt-4">{savedMsg}</p>}
+          {savedMsg && <p className={`text-sm mt-4 ${savedMsg.includes('Failed') ? 'text-red-600' : 'text-green-600'}`}>{savedMsg}</p>}
         </div>
 
         <div className="card">
@@ -173,4 +187,3 @@ const Organization = () => {
 };
 
 export default Organization;
-

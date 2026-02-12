@@ -1,11 +1,16 @@
-import { useState } from 'react';
-import { Plus, Search, Edit, Trash2, TrendingUp, Filter } from 'lucide-react';
-import { mockDeals, mockAccounts, mockContacts, mockUsers } from '../data/mockData';
-import { Deal } from '../types';
+import { useState, useEffect } from 'react';
+import { Plus, Search, Edit, Trash2, TrendingUp, Filter, RefreshCw } from 'lucide-react';
+import { Deal, Account, Contact, User } from '../types';
 import Modal from '../components/Modal';
+import { api } from '../services/api';
 
 const Deals = () => {
-  const [deals, setDeals] = useState<Deal[]>(mockDeals);
+  const [deals, setDeals] = useState<Deal[]>([]);
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [contacts, setContacts] = useState<Contact[]>([]);
+  const [users, setUsers] = useState<User[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [stageFilter, setStageFilter] = useState<string>('All');
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -21,6 +26,32 @@ const Deals = () => {
     assignedTo: '',
     notes: ''
   });
+
+  const fetchData = async () => {
+    try {
+      setLoading(true);
+      const [dealsData, accountsData, contactsData, usersData] = await Promise.all([
+        api.getDeals(),
+        api.getAccounts(),
+        api.getContacts(),
+        api.getUsers()
+      ]);
+      setDeals(dealsData);
+      setAccounts(accountsData);
+      setContacts(contactsData);
+      setUsers(usersData);
+      setError(null);
+    } catch (err: any) {
+      console.error('Error fetching data:', err);
+      setError('Failed to fetch deals data');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchData();
+  }, []);
 
   const stages: Deal['stage'][] = ['Prospecting', 'Proposal', 'Negotiation', 'Closed Won', 'Closed Lost'];
 
@@ -55,45 +86,49 @@ const Deals = () => {
       value: deal.value.toString(),
       stage: deal.stage,
       probability: deal.probability.toString(),
-      expectedCloseDate: deal.expectedCloseDate,
+      expectedCloseDate: deal.expectedCloseDate ? new Date(deal.expectedCloseDate).toISOString().split('T')[0] : '',
       assignedTo: deal.assignedTo,
       notes: deal.notes || ''
     });
     setIsModalOpen(true);
   };
 
-  const handleDelete = (id: string) => {
+  const handleDelete = async (id: string) => {
     if (confirm('Are you sure you want to delete this deal?')) {
-      setDeals(deals.filter(d => d.id !== id));
+      try {
+        await api.deleteDeal(id);
+        setDeals(deals.filter(d => d.id !== id));
+      } catch (err) {
+        console.error('Error deleting deal:', err);
+        alert('Failed to delete deal');
+      }
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (editingDeal) {
-      setDeals(deals.map(d =>
-        d.id === editingDeal.id
-          ? {
-              ...d,
-              ...formData,
-              value: parseFloat(formData.value),
-              probability: parseInt(formData.probability),
-              updatedAt: new Date().toISOString()
-            }
-          : d
-      ));
-    } else {
-      const newDeal: Deal = {
-        id: Date.now().toString(),
+    try {
+      const dealData = {
         ...formData,
+        accountId: formData.accountId || undefined,
+        contactId: formData.contactId || undefined,
         value: parseFloat(formData.value),
         probability: parseInt(formData.probability),
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString()
+        expectedCloseDate: new Date(formData.expectedCloseDate).toISOString(),
       };
-      setDeals([...deals, newDeal]);
+
+      if (editingDeal) {
+        const updatedDeal = await api.updateDeal(editingDeal.id, dealData);
+        setDeals(deals.map(d => d.id === editingDeal.id ? updatedDeal : d));
+      } else {
+        const newDeal = await api.createDeal(dealData);
+        setDeals([newDeal, ...deals]);
+      }
+      setIsModalOpen(false);
+    } catch (err) {
+      console.error('Error saving deal:', err);
+      alert('Failed to save deal');
     }
-    setIsModalOpen(false);
   };
 
   const getStageColor = (stage: Deal['stage']) => {
@@ -110,6 +145,14 @@ const Deals = () => {
   const totalValue = deals.reduce((sum, deal) => sum + deal.value, 0);
   const wonValue = deals.filter(d => d.stage === 'Closed Won').reduce((sum, deal) => sum + deal.value, 0);
 
+  if (loading && deals.length === 0) {
+    return (
+      <div className="flex justify-center items-center h-64">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600"></div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
@@ -117,11 +160,22 @@ const Deals = () => {
           <h1 className="text-3xl font-bold text-gray-900">Deals</h1>
           <p className="text-gray-600 mt-1">Manage your sales pipeline and opportunities</p>
         </div>
-        <button onClick={handleAdd} className="btn-primary flex items-center">
-          <Plus className="w-5 h-5 mr-2" />
-          Add Deal
-        </button>
+        <div className="flex gap-2">
+          <button onClick={fetchData} className="p-2 text-gray-600 hover:bg-gray-100 rounded-full" title="Refresh">
+            <RefreshCw className="w-5 h-5" />
+          </button>
+          <button onClick={handleAdd} className="btn-primary flex items-center">
+            <Plus className="w-5 h-5 mr-2" />
+            Add Deal
+          </button>
+        </div>
       </div>
+
+      {error && (
+        <div className="bg-red-50 text-red-700 p-4 rounded-lg flex items-center">
+          <span>{error}</span>
+        </div>
+      )}
 
       {/* Stats */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -200,8 +254,8 @@ const Deals = () => {
           </thead>
           <tbody>
             {filteredDeals.map((deal) => {
-              const account = mockAccounts.find(a => a.id === deal.accountId);
-              const assignedUser = mockUsers.find(u => u.id === deal.assignedTo);
+              const account = accounts.find(a => a.id === deal.accountId);
+              const assignedUser = users.find(u => u.id === deal.assignedTo);
               return (
                 <tr key={deal.id} className="border-b hover:bg-gray-50">
                   <td className="py-3 px-4">
@@ -252,7 +306,7 @@ const Deals = () => {
             })}
           </tbody>
         </table>
-        {filteredDeals.length === 0 && (
+        {filteredDeals.length === 0 && !loading && (
           <div className="text-center py-12 text-gray-500">
             No deals found. Create your first deal to get started.
           </div>
@@ -286,7 +340,7 @@ const Deals = () => {
                 className="input-field"
               >
                 <option value="">Select account</option>
-                {mockAccounts.map(account => (
+                {accounts.map(account => (
                   <option key={account.id} value={account.id}>{account.name}</option>
                 ))}
               </select>
@@ -299,7 +353,7 @@ const Deals = () => {
                 className="input-field"
               >
                 <option value="">Select contact</option>
-                {mockContacts.filter(c => !formData.accountId || c.accountId === formData.accountId).map(contact => (
+                {contacts.filter(c => !formData.accountId || c.accountId === formData.accountId).map(contact => (
                   <option key={contact.id} value={contact.id}>
                     {contact.firstName} {contact.lastName}
                   </option>
@@ -358,7 +412,7 @@ const Deals = () => {
                 className="input-field"
               >
                 <option value="">Select user</option>
-                {mockUsers.map(user => (
+                {users.map(user => (
                   <option key={user.id} value={user.id}>{user.name}</option>
                 ))}
               </select>

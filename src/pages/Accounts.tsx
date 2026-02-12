@@ -1,11 +1,13 @@
-import { useState } from 'react';
-import { Plus, Search, Edit, Trash2, Building2, Globe, Phone, Users, DollarSign } from 'lucide-react';
-import { mockAccounts } from '../data/mockData';
+import { useState, useEffect } from 'react';
+import { Plus, Search, Edit, Trash2, Building2, Globe, Phone, Users, DollarSign, RefreshCw } from 'lucide-react';
 import { Account } from '../types';
 import Modal from '../components/Modal';
+import { api } from '../services/api';
 
 const Accounts = () => {
-  const [accounts, setAccounts] = useState<Account[]>(mockAccounts);
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
@@ -18,6 +20,24 @@ const Accounts = () => {
     employees: '',
     annualRevenue: ''
   });
+
+  const fetchAccounts = async () => {
+    try {
+      setLoading(true);
+      const data = await api.getAccounts();
+      setAccounts(data);
+      setError(null);
+    } catch (err: any) {
+      console.error('Error fetching accounts:', err);
+      setError('Failed to fetch accounts');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchAccounts();
+  }, []);
 
   const industries = ['Technology', 'Software', 'Healthcare', 'Finance', 'Retail', 'Manufacturing', 'Other'];
 
@@ -54,39 +74,48 @@ const Accounts = () => {
     setIsModalOpen(true);
   };
 
-  const handleDelete = (id: string) => {
+  const handleDelete = async (id: string) => {
     if (confirm('Are you sure you want to delete this account?')) {
-      setAccounts(accounts.filter(a => a.id !== id));
+      try {
+        await api.deleteAccount(id);
+        setAccounts(accounts.filter(a => a.id !== id));
+      } catch (err) {
+        console.error('Error deleting account:', err);
+        alert('Failed to delete account');
+      }
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (editingAccount) {
-      setAccounts(accounts.map(a =>
-        a.id === editingAccount.id
-          ? {
-              ...a,
-              ...formData,
-              employees: formData.employees ? parseInt(formData.employees) : undefined,
-              annualRevenue: formData.annualRevenue ? parseFloat(formData.annualRevenue) : undefined,
-              updatedAt: new Date().toISOString()
-            }
-          : a
-      ));
-    } else {
-      const newAccount: Account = {
-        id: Date.now().toString(),
+    try {
+      const accountData = {
         ...formData,
         employees: formData.employees ? parseInt(formData.employees) : undefined,
         annualRevenue: formData.annualRevenue ? parseFloat(formData.annualRevenue) : undefined,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString()
       };
-      setAccounts([...accounts, newAccount]);
+
+      if (editingAccount) {
+        const updatedAccount = await api.updateAccount(editingAccount.id, accountData);
+        setAccounts(accounts.map(a => a.id === editingAccount.id ? updatedAccount : a));
+      } else {
+        const newAccount = await api.createAccount(accountData);
+        setAccounts([newAccount, ...accounts]);
+      }
+      setIsModalOpen(false);
+    } catch (err) {
+      console.error('Error saving account:', err);
+      alert('Failed to save account');
     }
-    setIsModalOpen(false);
   };
+
+  if (loading && accounts.length === 0) {
+    return (
+      <div className="flex justify-center items-center h-64">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600"></div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -95,11 +124,22 @@ const Accounts = () => {
           <h1 className="text-3xl font-bold text-gray-900">Accounts</h1>
           <p className="text-gray-600 mt-1">Manage company accounts and organizations</p>
         </div>
-        <button onClick={handleAdd} className="btn-primary flex items-center">
-          <Plus className="w-5 h-5 mr-2" />
-          Add Account
-        </button>
+        <div className="flex gap-2">
+          <button onClick={fetchAccounts} className="p-2 text-gray-600 hover:bg-gray-100 rounded-full" title="Refresh">
+            <RefreshCw className="w-5 h-5" />
+          </button>
+          <button onClick={handleAdd} className="btn-primary flex items-center">
+            <Plus className="w-5 h-5 mr-2" />
+            Add Account
+          </button>
+        </div>
       </div>
+
+      {error && (
+        <div className="bg-red-50 text-red-700 p-4 rounded-lg flex items-center">
+          <span>{error}</span>
+        </div>
+      )}
 
       {/* Search */}
       <div className="card">
@@ -178,7 +218,7 @@ const Accounts = () => {
         ))}
       </div>
 
-      {filteredAccounts.length === 0 && (
+      {filteredAccounts.length === 0 && !loading && (
         <div className="card text-center py-12 text-gray-500">
           No accounts found. Create your first account to get started.
         </div>
